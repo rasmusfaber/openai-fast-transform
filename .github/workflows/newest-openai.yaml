@@ -1,0 +1,48 @@
+name: Newest openai
+
+# Tripwire for new openai releases: fails when install() would refuse the newest openai
+# (a changed transform: see the README, Maintenance) or when it no longer matches stock.
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: 0.12.12
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # hatch-vcs derives the version from git tags
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install dependencies, then the newest openai
+        run: |-
+          uv sync --locked --all-groups
+          uv pip install --python .venv --upgrade --refresh-package openai openai
+
+      - name: Check the version gate accepts it
+        run: |-
+          if ! uv run --no-sync python -m openai_fast_transform; then
+            version=$(uv run --no-sync python -c 'import openai; print(openai.__version__)')
+            echo "::error::openai $version is not verified: install() refuses it and keeps the stock transform. Verify the release and add its fingerprint (README, Maintenance)."
+            exit 1
+          fi
+
+      - name: Run tests
+        if: ${{ !cancelled() }}
+        run: uv run --no-sync pytest -n auto

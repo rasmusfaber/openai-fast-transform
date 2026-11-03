@@ -1,0 +1,77 @@
+[project]
+name = "openai-fast-transform"
+dynamic = ["version"]
+description = "An exact, compiled replacement for the openai SDK's request transform."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Rasmus Faber-Espensen" },
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Typing :: Typed",
+]
+# No upper bound: install() refuses (and keeps stock) on any openai it does not recognise.
+dependencies = [
+    "openai>=1.108.1",
+    "typing-extensions>=4.11",
+]
+
+[project.urls]
+Repository = "https://github.com/rasmusfaber/openai-fast-transform"
+Issues = "https://github.com/rasmusfaber/openai-fast-transform/issues"
+
+[build-system]
+requires = ["hatchling", "hatch-vcs"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+source = "vcs"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/openai_fast_transform"]
+
+[tool.hatch.build.targets.sdist]
+only-include = [
+    "src/openai_fast_transform",
+    "LICENSE",
+    "README.md",
+    "pyproject.toml",
+]
+
+[dependency-groups]
+dev = [
+    "basedpyright>=1.37",
+    "pytest>=8.0",
+    "pytest-xdist>=3.6",
+    "ruff>=0.11",
+]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+# Pinned: newer ruff defaults add pyupgrade fixes that would rewrite the probe's deliberate
+# typing.List/Dict/Union/Optional annotations (the spelling openai's own types use).
+select = ["E4", "E7", "E9", "F"]
+extend-select = ["B006", "E701", "E702", "FA102", "I"]
+
+[tool.basedpyright]
+pythonVersion = "3.12"
+typeCheckingMode = "standard"
+include = [
+    "src",
+    "tests",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
