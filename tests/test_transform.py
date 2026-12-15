@@ -108,7 +108,7 @@ def _rewrapped(function: Callable[..., Any]) -> Callable[..., Any]:
         pytest.param(
             fast,
             "_HELPERS",
-            {"is_given": "0" * 64},
+            {"is_given": ("0" * 64,)},
             "unrecognised is_given fingerprint",
             id="unknown-helper",
         ),
@@ -150,7 +150,9 @@ def test_unverified_openai_keeps_stock(
     ("target", "attribute", "value", "reason"),
     [
         pytest.param(_transform, "__loader__", None, "no source for", id="no-source"),
-        pytest.param(fast, "_HELPERS", {"absent": "0" * 64}, "absent is missing", id="no-helper"),
+        pytest.param(
+            fast, "_HELPERS", {"absent": ("0" * 64,)}, "absent is missing", id="no-helper"
+        ),
     ],
 )
 def test_main_reports_unverified(

@@ -93,6 +93,19 @@ class CountingIO(io.BytesIO):
         return super().read(size)
 
 
+# File inputs only openai >= 3.67 reads: any object with a read() (in a worker thread when
+# async) and any os.PathLike. Older releases return the Reader and raise for the FsPath.
+class Reader:
+    def read(self) -> bytes:
+        record("read", threading.current_thread() is threading.main_thread())
+        return b"reader"
+
+
+class FsPath:
+    def __fspath__(self) -> str:
+        return str(DATA_FILE)
+
+
 # A format: stock compares it with == and raises.
 class RaisingEq:
     @override
@@ -235,6 +248,8 @@ QUIRKS: list[Case] = [
     # stock returns them by reference, cycles and deep nesting included.
     ("opaque-dict-values", Dict[str, object], _opaque),
     ("opaque-unannotated", PlainSub, _opaque),
+    ("b64-reader", Formats, lambda: {"b64": Reader(), "dict_of_b64": {"k": Reader()}}),
+    ("b64-pathlike", Formats, lambda: {"b64": FsPath()}),
 ]
 
 _ADDRESS = re.compile(r"0x[0-9a-fA-F]+")
@@ -375,6 +390,8 @@ def _junk(rng: random.Random, depth: int) -> object:
         lambda: openai._types.NOT_GIVEN,
         lambda: CountingIO(b"io"),
         lambda: DATA_FILE,
+        Reader,
+        FsPath,
         lambda: {"x": [1, {"y": "z"}]} if depth < 4 else {},
         lambda: [{"y": 2}, "s"] if depth < 4 else [],
         lambda: {Color.RED: "r", 1: "one"},
