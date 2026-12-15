@@ -61,9 +61,9 @@ Anything else keeps the stock transform, so the dependency has no upper bound.
 | ---------------- | ------- |
 | 1.108.1 – 3.11.0 | A       |
 | 3.12.0 – 3.18.0  | B       |
-| 3.19.0 – 3.43.0  | C       |
+| 3.19.0 – 3.69.1  | C       |
 
-The ranges come from fingerprinting every release from 1.0.0 to 3.43.0; the fingerprints
+The ranges come from fingerprinting every release from 1.0.0 to 3.69.1; the fingerprints
 are identical on Python 3.12, 3.13 and 3.14. Releases before 1.108.1 are refused. CI tests
 both ends of every range, and a weekly job tests the newest openai on PyPI.
 

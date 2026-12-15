@@ -76,20 +76,27 @@ logger = logging.getLogger("openai_fast_transform")
 # sha256 of the normalised openai/_utils/_transform.py (see _digest) at every release in
 # each range (identical on Python 3.12-3.14). A raises for bare dict/list annotations; A and
 # B dump BaseModels without `exclude` in the async transform. The NotRequired change of
-# v3.22.1 lives in helpers the plans call, so C covers both. A's file fingerprint starts at
-# v1.106.0, but is_given (below) only matches from v1.108.1, so earlier releases are
-# refused.
+# v3.22.1 lives in helpers the plans call, so C covers both. So does v3.67.0, which reads
+# any os.PathLike and any object with a read() as a base64 file: the change is in
+# _format_data, which the plans call, in _async_format_data, which only the original runs,
+# and in is_base64_file_input (below). A's file fingerprint starts at v1.106.0, but
+# is_given (below) only matches from v1.108.1, so earlier releases are refused.
 _PROFILES: Final = {
     "f4fac2b3efba380ab112888bcb8dc448579450af0c6050ad48e26d4334c81ddf": "A",  # 1.106.0-3.11.0
     "80066a82b76a2e009a83692f11237f016aff07d723097ab8a229171035e1ebcc": "B",  # 3.12.0-3.18.0
     "f57c110db4046086daec67e77596aa034d5bbf4541bd36a0e1c062ecf1c09d08": "C",  # 3.19.0-3.22.0
-    "972f4e003507b0ccfced9a9a08e4fafb55b55f6a28c5e14b8b14f75f75014412": "C",  # 3.22.1-3.43.0
+    "972f4e003507b0ccfced9a9a08e4fafb55b55f6a28c5e14b8b14f75f75014412": "C",  # 3.22.1-3.66.0
+    "181700bdf8998dc3516452334f1859e44fd32798e16b8ad8d383f79118588389": "C",  # 3.67.0-3.69.1
 }
-# Function-level fingerprints of the helpers the copiers' identity argument relies on,
-# unchanged from v1.108.1 through the newest release above.
+# Function-level fingerprints of the helpers the copiers' identity argument relies on, at
+# every release from v1.108.1 through the newest above. Both is_base64_file_input versions
+# are False for the plain data a copier returns unchanged.
 _HELPERS: Final = {
-    "is_given": "a5e2169fcf23b5b0e42ee616ee372dddb848f1f14db2a4706bed313e94caa62b",
-    "is_base64_file_input": "7a7155747eff3c1445c585d97f6dbe7e83a72ac99ba3bfa870f72f3ab13c7be6",
+    "is_given": ("a5e2169fcf23b5b0e42ee616ee372dddb848f1f14db2a4706bed313e94caa62b",),
+    "is_base64_file_input": (
+        "7a7155747eff3c1445c585d97f6dbe7e83a72ac99ba3bfa870f72f3ab13c7be6",  # 1.108.1-3.66.0
+        "c06eb77ee626c45651bcc3b3f9bfafd9fdda6a53b5a22bc54984f8c8f0193729",  # 3.67.0-3.69.1
+    ),
 }
 
 _SCOPE_PREFIXES: tuple[str, ...] = ("openai.",)
@@ -236,7 +243,7 @@ def _check(transform_module: types.ModuleType) -> str:
     _check_code(namespace, source, functions)
     for name, expected in _HELPERS.items():
         helper_source, function, digest = _helper(namespace, name)
-        if function is None or digest != expected:
+        if function is None or digest not in expected:
             raise _Refused(f"unrecognised {name} fingerprint {digest}")
         _check_code(namespace, helper_source, {name: function})
     return profile
