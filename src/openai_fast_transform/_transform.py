@@ -121,7 +121,6 @@ _STD_MODULES: Final = frozenset(
         "typing_extensions",
     }
 )
-_SCALARS: Final = frozenset({str, int, float, bool, type(None)})
 # What @functools.lru_cache returns; functools keeps the name private.
 _LRU_CACHE_WRAPPER: Final = type(functools.lru_cache(len))
 # At this many nodes, annotations not yet compiled run stock, so callers that build a new
@@ -599,7 +598,9 @@ class _Compiler:
             default=self._copier(items, building) if items else None,
             elem_copier=self._copier(elems, building) if elems else None,
             has_td=bool(tds),
-            has_list=any(node.kind is _LIST for node in flat),
+            list_flags=tuple(
+                any(node.kind is _LIST and node.list_flags[i] for node in flat) for i in range(3)
+            ),
             has_fmt=any(node.fmt is not None for node in flat),
         )
         box.append(copier)
@@ -642,30 +643,31 @@ def _make_copier(
     default: Callable[[object], object] | None,
     elem_copier: Callable[[object], object] | None,
     has_td: bool,
-    has_list: bool,
+    list_flags: tuple[bool, ...],
     has_fmt: bool,
 ) -> Callable[[object], object]:
     """The copy stock makes of plain data under a set of eligible nodes, or _NOT_PLAIN.
 
     ``key_copiers`` and ``default`` apply to a dict's values (TypedDict fields, then
     dict items; ``default`` is set exactly when a dict node is in the set);
-    ``elem_copier`` to a list's elements.
+    ``elem_copier`` to a list's elements. ``list_flags`` say whether a list node in the
+    set is a List, an Iterable or a Sequence.
     """
     is_given = ns["is_given"]
     is_mapping = ns["is_mapping"]
     is_list = ns["is_list"]
     is_iterable = ns["is_iterable"]
+    is_sequence = ns["is_sequence"]
+    listy, iterably, seqy = list_flags
     base_model = ns["pydantic"].BaseModel
     has_dict = default is not None
     has_map = has_td or has_dict
     copier_for = key_copiers.get
-    scalars = _SCALARS
     not_plain = _NOT_PLAIN
 
     def copy(data: object) -> object:
+        # Classes are compared by identity: hashing one may run a metaclass's code or fail.
         cls = type(data)
-        if cls in scalars:
-            return data
         if cls is dict:
             if not has_map:
                 return data
@@ -676,19 +678,18 @@ def _make_copier(
                 if type(key) is not str:
                     return not_plain
                 value_cls = type(value)
-                if value_cls in scalars:
+                if value_cls is str:
                     result[key] = value
                     continue
-                if (
-                    has_td
-                    and value_cls is not dict
-                    and value_cls is not list
-                    and not is_given(value)
-                ):
-                    # A TypedDict drops it; a dict arm may first have seen it.
-                    if has_dict:
-                        return not_plain
-                    continue
+                if value_cls is not dict and value_cls is not list:
+                    if value_cls is int or value_cls is float or value_cls is bool or value is None:
+                        result[key] = value
+                        continue
+                    if has_td and not is_given(value):
+                        # A TypedDict drops it; a dict arm may first have seen it.
+                        if has_dict:
+                            return not_plain
+                        continue
                 copier = copier_for(key, default)
                 if copier is None:
                     result[key] = value
@@ -703,7 +704,18 @@ def _make_copier(
                 return data
             copies: list[object] = []
             for item in cast("list[object]", data):
-                if type(item) in scalars:
+                item_cls = type(item)
+                if (
+                    item_cls is not dict
+                    and item_cls is not list
+                    and (
+                        item_cls is str
+                        or item_cls is int
+                        or item_cls is float
+                        or item_cls is bool
+                        or item is None
+                    )
+                ):
                     copies.append(item)
                     continue
                 copied = elem_copier(item)
@@ -711,16 +723,16 @@ def _make_copier(
                     return not_plain
                 copies.append(copied)
             return copies
-        # A list branch returns a dict (subclass) as is; is_list honours __class__.
+        if cls is str or cls is int or cls is float or cls is bool or data is None:
+            return data
+        # Only the checks stock's branches make: an ABC check hashes the class too.
         if (
             has_fmt
             or isinstance(data, base_model)
             or (has_map and is_mapping(data))
-            or (
-                has_list
-                and not issubclass(cls, dict)
-                and (is_list(data) or (not issubclass(cls, str) and is_iterable(data)))
-            )
+            or (listy and is_list(data))
+            or (iterably and is_iterable(data) and not isinstance(data, str))
+            or (seqy and is_sequence(data) and not isinstance(data, str))
         ):
             return not_plain
         return data

@@ -113,6 +113,22 @@ class FsPath:
         return str(DATA_FILE)
 
 
+# Classes that cannot be hashed. Stock hashes a value's class only in its ABC checks
+# (is_mapping, is_iterable, is_sequence), so it returns these where it makes none.
+class UnhashableMeta(type):
+    @override
+    def __eq__(cls, other: object) -> bool:
+        return cls is other
+
+
+class Unhashable(metaclass=UnhashableMeta):
+    pass
+
+
+class UnhashableStr(str, metaclass=UnhashableMeta):
+    pass
+
+
 # A format: stock compares it with == and raises.
 class RaisingEq:
     @override
@@ -257,6 +273,10 @@ QUIRKS: list[Case] = [
     ("opaque-unannotated", PlainSub, _opaque),
     ("b64-reader", Formats, lambda: {"b64": Reader(), "dict_of_b64": {"k": Reader()}}),
     ("b64-pathlike", Formats, lambda: {"b64": FsPath()}),
+    ("unhashable-class", PlainSub, lambda: {"a": UnhashableStr("s"), "x": [Unhashable()]}),
+    # Under List[str] stock only asks whether the value is a list.
+    ("unhashable-class-under-list", PlainSub, lambda: {"b": Unhashable()}),
+    ("unhashable-class-in-list", PlainSub, lambda: {"b": [Unhashable(), UnhashableStr("s")]}),
     ("openai-model-alias", Fields, lambda: {"plain": ApiModel(schema=5)}),
     ("model-under-aliased-union", Unions, lambda: {"model_or_td": ApiModel(inner="v")}),
     # openai >= 3.74.1 resolves every variant's hints before the second variant runs, so
