@@ -45,12 +45,14 @@ profile it would use.
 # branches rebuild the dict with the same keys in the same order, dropping only
 # Omit/NotGiven; list branches rebuild the list; union arms run in sequence, each identity
 # by value; and a str format leaves plain values unchanged (none is a date or a file
-# input; is_given and is_base64_file_input are fingerprinted). Stock's result is then the
-# data with a fresh container exactly where at least one of the nodes applied at that
-# position copies, which a copier computes from the node structure alone. A copier for a
-# set of nodes (a union's arms are applied at once) answers _NOT_PLAIN instead whenever a
-# node could do anything but copy: a BaseModel, a Mapping that is not a dict, an iterable
-# a list branch would materialise, a non-str dict key, or a value a format might change.
+# input; is_given and is_base64_file_input are fingerprinted). In a union of plain
+# TypedDicts, profile D skips the arms that declare none of a dict's non-scalar values,
+# which are the arms that copy nothing below it. Stock's result is then the data with a
+# fresh container exactly where at least one of the nodes applied at that position copies,
+# which a copier computes from the node structure alone. A copier for a set of nodes (a
+# union's arms are applied at once) answers _NOT_PLAIN instead whenever a node could do
+# anything but copy: a BaseModel, a Mapping that is not a dict, an iterable a list branch
+# would materialise, a non-str dict key, or a value a format might change.
 # The caller then takes the faithful path. Copiers recurse only as deep as the types do,
 # so opaque values (object, Dict[str, object] values, unknown keys) are returned by
 # reference without being walked, as stock does.
@@ -79,14 +81,19 @@ logger = logging.getLogger("openai_fast_transform")
 # v3.22.1 lives in helpers the plans call, so C covers both. So does v3.67.0, which reads
 # any os.PathLike and any object with a read() as a base64 file: the change is in
 # _format_data, which the plans call, in _async_format_data, which only the original runs,
-# and in is_base64_file_input (below). A's file fingerprint starts at v1.106.0, but
-# is_given (below) only matches from v1.108.1, so earlier releases are refused.
+# and in is_base64_file_input (below). D returns exact scalars before it looks at the
+# annotation, dumps a BaseModel (by alias if it is openai's) before the list and union
+# branches, and applies a union's first variant and then those _remaining_union_variants
+# names. v3.74.0 has only D's BaseModel change and is refused. A's file fingerprint starts
+# at v1.106.0, but is_given (below) only matches from v1.108.1, so earlier releases are
+# refused.
 _PROFILES: Final = {
     "f4fac2b3efba380ab112888bcb8dc448579450af0c6050ad48e26d4334c81ddf": "A",  # 1.106.0-3.11.0
     "80066a82b76a2e009a83692f11237f016aff07d723097ab8a229171035e1ebcc": "B",  # 3.12.0-3.18.0
     "f57c110db4046086daec67e77596aa034d5bbf4541bd36a0e1c062ecf1c09d08": "C",  # 3.19.0-3.22.0
     "972f4e003507b0ccfced9a9a08e4fafb55b55f6a28c5e14b8b14f75f75014412": "C",  # 3.22.1-3.66.0
-    "181700bdf8998dc3516452334f1859e44fd32798e16b8ad8d383f79118588389": "C",  # 3.67.0-3.69.1
+    "181700bdf8998dc3516452334f1859e44fd32798e16b8ad8d383f79118588389": "C",  # 3.67.0-3.73.0
+    "3dacd2195cd802edeb5934d21da798258fa98ffe74ed4abbc0ebb5aa8d8d448e": "D",  # 3.74.1
 }
 # Function-level fingerprints of the helpers the copiers' identity argument relies on, at
 # every release from v1.108.1 through the newest above. Both is_base64_file_input versions
@@ -262,7 +269,9 @@ class _Node:
         self.items: _Node | None = None  # DICT
         self.list_flags: tuple[bool, bool, bool] = (False, False, False)  # LIST
         self.elem: _Node | None = None  # LIST, unless _no_transform_needed
-        self.members: list[_Node] = []  # UNION, nested unions flattened
+        self.members: list[_Node] = []  # UNION, nested unions flattened (not in profile D)
+        self.union: Any = None  # UNION: the stripped type, whose variants the members are
+        self.arms: dict[int, _Node] = {}  # UNION: id(variant) -> member
         self.fmt: Any = None
         self.fmt_template: Any = None
         self.eligible: bool = False
@@ -279,6 +288,9 @@ class _Node:
         kind = self.kind
         if kind is _DELEGATE:
             return compiler.original(data, annotation=self.annotation, inner_type=self.inner_type)
+        d = compiler.d
+        if d and ns["_is_json_scalar"](data):
+            return data
         if kind is _TD:
             if type(data) is dict or ns["is_mapping"](data):
                 is_given = ns["is_given"]
@@ -300,6 +312,8 @@ class _Node:
                 return {
                     key: items(value) for key, value in cast("Mapping[Any, object]", data).items()
                 }
+        elif d and isinstance(data, ns["pydantic"].BaseModel):
+            return ns["_dump_request_model"](data)
         elif kind is _LIST:
             listy, iterably, seqy = self.list_flags
             if (
@@ -314,10 +328,17 @@ class _Node:
                 elem = self.elem.fn
                 return [elem(item) for item in cast(Iterable[Any], data)]
         elif kind is _UNION:
+            if d:
+                data = self.members[0].fn(data)
+                for variant in ns["_remaining_union_variants"](self.union, data):
+                    data = self.arms[id(variant)].fn(data)
+                return data
             for member in self.members:
                 data = member.fn(data)
             return data
         if isinstance(data, ns["pydantic"].BaseModel):
+            if d:
+                return ns["_dump_request_model"](data)
             model_dump = compiler.compat.model_dump
             if compiler.exclude:
                 return model_dump(
@@ -351,6 +372,7 @@ class _Compiler:
         self.original: Callable[..., Any] = self.ns[name]
         # Async A and B neither pass `exclude` nor read __api_exclude__.
         self.exclude: bool = not self.is_async or profile == "C"
+        self.d: bool = profile == "D"
         self.nodes: dict[tuple[object, object], _Node] = {}
         self.copiers: dict[frozenset[_Node], Callable[[object], object]] = {}
         # Filled only while compiling, so it stops growing once _MAX_NODES is reached.
@@ -399,7 +421,7 @@ class _Compiler:
         top = self._node(annotation, inner_type, building)
         nodes = list(building.values())
         for node in nodes:
-            if node.kind is _UNION:
+            if node.kind is _UNION and not self.d:  # D picks each union's variants itself
                 node.members = _flatten(node.members)
             plain_fmt = node.fmt is None or type(node.fmt) is str
             node.eligible = (
@@ -508,9 +530,10 @@ class _Compiler:
             node.list_flags = (listy, iterably, seqy)
             node.kind = _LIST
         elif ns["is_union_type"](stripped):
-            node.members = [
-                self._node(node.annotation, member, building) for member in ns["get_args"](stripped)
-            ]
+            variants = ns["get_args"](stripped)
+            node.members = [self._node(node.annotation, member, building) for member in variants]
+            node.union = stripped
+            node.arms = {id(variant): arm for variant, arm in zip(variants, node.members)}
             node.kind = _UNION
         else:
             node.kind = _LEAF
@@ -708,6 +731,9 @@ def _make_copier(
 def _entry_points(
     sync: _Compiler, async_: _Compiler
 ) -> tuple[Callable[..., object], Callable[..., Coroutine[Any, Any, object]]]:
+    # D returns a scalar whatever the annotation is, even one that cannot be hashed.
+    is_scalar = sync.ns["_is_json_scalar"] if sync.d else None
+
     # Same signatures as stock: callers pass annotation/inner_type by keyword.
     def _patched_transform_recursive(
         data: object,
@@ -715,6 +741,8 @@ def _entry_points(
         annotation: type,
         inner_type: type | None = None,
     ) -> object:
+        if is_scalar is not None and is_scalar(data):
+            return data
         plan = sync.plan(annotation, annotation if inner_type is None else inner_type)
         if plan is None:
             return sync.original(data, annotation=annotation, inner_type=inner_type)
@@ -726,6 +754,8 @@ def _entry_points(
         annotation: type,
         inner_type: type | None = None,
     ) -> object:
+        if is_scalar is not None and is_scalar(data):
+            return data
         plan = async_.plan(annotation, annotation if inner_type is None else inner_type)
         if plan is None:
             return await async_.original(data, annotation=annotation, inner_type=inner_type)

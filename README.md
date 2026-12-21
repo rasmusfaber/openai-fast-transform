@@ -61,11 +61,13 @@ Anything else keeps the stock transform, so the dependency has no upper bound.
 | ---------------- | ------- |
 | 1.108.1 – 3.11.0 | A       |
 | 3.12.0 – 3.18.0  | B       |
-| 3.19.0 – 3.69.1  | C       |
+| 3.19.0 – 3.73.0  | C       |
+| 3.74.1           | D       |
 
-The ranges come from fingerprinting every release from 1.0.0 to 3.69.1; the fingerprints
-are identical on Python 3.12, 3.13 and 3.14. Releases before 1.108.1 are refused. CI tests
-both ends of every range, and a weekly job tests the newest openai on PyPI.
+The ranges come from fingerprinting every release from 1.0.0 to 3.74.1; the fingerprints
+are identical on Python 3.12, 3.13 and 3.14. Releases before 1.108.1 are refused, and so is
+3.74.0, which 3.74.1 replaced within hours. CI tests both ends of every range, and a weekly
+job tests the newest openai on PyPI.
 
 `python -m openai_fast_transform` prints what the gate sees (it exits 1 if the release is
 refused):
@@ -103,6 +105,9 @@ These are medians of 21 runs on Python 3.13.12, openai 3.43.0 and an AMD Ryzen 7
 | Responses, 1000 items  | async |      299.3 |         0.45 |     661x |
 | Chat Completions, 1 MB | sync  |       50.2 |         0.36 |     138x |
 | Chat Completions, 1 MB | async |       54.6 |         0.37 |     147x |
+
+From openai 3.74.1 the stock transform is itself much faster (about 4 ms for the 300-item
+Responses request), so the speed-up there is about 30x.
 
 `install()` takes about 10 ms. The first call for a parameter type compiles its plans, once
 per process for sync and once for async: 14 ms and 8 ms for the Responses create params.

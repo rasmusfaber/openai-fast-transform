@@ -20,7 +20,8 @@ from openai_fast_transform import _transform as fast
 _NAMES = ("_transform_recursive", "_async_transform_recursive")
 # The first release of each verified range in fast._PROFILES. Newer releases must keep the
 # last profile: a refusal means openai changed its transform (see the README, Maintenance).
-_FIRST_RELEASES = (((1, 108, 1), "A"), ((3, 12, 0), "B"), ((3, 19, 0), "C"))
+# 3.74.0, between C and D, is refused.
+_FIRST_RELEASES = (((1, 108, 1), "A"), ((3, 12, 0), "B"), ((3, 19, 0), "C"), ((3, 74, 1), "D"))
 
 
 def _current() -> tuple[Any, Any]:
@@ -307,4 +308,7 @@ def test_faster_than_stock(differential: probe.Differential, is_async: bool) -> 
 
     stock, patched = best_of(differential.stock), best_of(differential.patched)
 
-    assert stock / patched >= 20, f"stock {stock * 1e3:.1f} ms, patched {patched * 1e3:.2f} ms"
+    # About 30x from openai 3.74.1, whose own transform is some 25 times faster than before,
+    # and hundreds of times before it. Without copiers it is 2x and 8x.
+    minimum = 10 if _expected_profile() == "D" else 20
+    assert stock / patched >= minimum, f"stock {stock * 1e3:.1f} ms, patched {patched * 1e3:.2f} ms"
