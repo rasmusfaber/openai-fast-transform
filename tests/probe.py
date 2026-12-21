@@ -76,6 +76,13 @@ class AliasModel(pydantic.BaseModel):
     some_field: int = pydantic.Field(default=1, alias="someField")
 
 
+# openai >= 3.74.1 dumps its own models by alias, and dumps any model before the union and
+# list branches see it: under Union[Model, Sub], Sub no longer renames the dumped "inner".
+class ApiModel(openai.BaseModel):
+    inner: str = "x"
+    schema_: int = pydantic.Field(default=1, alias="schema")
+
+
 class Color(enum.StrEnum):
     RED = "red"
     CARD_ID = "card_id"
@@ -250,6 +257,15 @@ QUIRKS: list[Case] = [
     ("opaque-unannotated", PlainSub, _opaque),
     ("b64-reader", Formats, lambda: {"b64": Reader(), "dict_of_b64": {"k": Reader()}}),
     ("b64-pathlike", Formats, lambda: {"b64": FsPath()}),
+    ("openai-model-alias", Fields, lambda: {"plain": ApiModel(schema=5)}),
+    ("model-under-aliased-union", Unions, lambda: {"model_or_td": ApiModel(inner="v")}),
+    # openai >= 3.74.1 resolves every variant's hints before the second variant runs, so
+    # Broken raises before PlainNode consumes the generator.
+    (
+        "broken-union-variant",
+        Union[PlainSub, PlainNode, Broken],
+        lambda: {"a": "s", "kids": counted("kids", [{"name": "n"}]), "bad": 1},
+    ),
 ]
 
 _ADDRESS = re.compile(r"0x[0-9a-fA-F]+")
@@ -381,6 +397,7 @@ def _junk(rng: random.Random, depth: int) -> object:
         lambda: Model(keep=rng.randint(0, 9)),
         PropertyModel,
         AliasModel,
+        lambda: ApiModel(inner="v", schema=5),
         lambda: types.MappingProxyType({"k": "v"}),
         lambda: Color.RED,
         lambda: Level.ONE,
